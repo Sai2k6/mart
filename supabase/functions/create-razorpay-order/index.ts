@@ -50,9 +50,11 @@ Deno.serve(async req => {
         if (Number(data.stock) >= 0 && Number(data.stock) < qty) return fail(productName + " does not have enough stock.");
       } else if (item.kind === "hardware") {
         const rawId = String(item.id || "");
-        const match = rawId.match(/^hw:([^:]+):([^:]+):([^:]+):/);
-        if (!match) return fail("Unable to validate a hardware cart item.");
-        const [, groupName, categoryName, brand] = match;
+        const parts = rawId.split(":");
+        if (parts.length < 5 || parts[0] !== "hw") return fail("Unable to validate a hardware cart item.");
+        const groupName = parts[1];
+        const categoryName = parts[2];
+        const brand = parts[3];
         const { data, error } = await admin.from("hardware_products").select("id,group_name,category_name,brand,mrp,active").eq("group_name", groupName).eq("category_name", categoryName).eq("brand", brand).eq("active", true).maybeSingle();
         if (error || !data) return fail("A hardware item in your cart is no longer available.");
         unitPrice = Number(data.mrp || 0);

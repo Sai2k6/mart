@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { User } from "@supabase/supabase-js";
 import { supabase } from "./lib/supabaseClient";
+import { loadRazorpayCheckout } from "./lib/razorpay";
 import glassProduct from "./assets/glass-product.jpg";
 import editorialHeroBg from "./assets/editorial_hero_bg.jpg";
 import spaceCulinaryWood from "./assets/space_culinary_wood.jpg";
@@ -829,8 +830,9 @@ export function App() {
         throw new Error(created?.error || "Payment could not be initialized. Please try again.");
       }
 
+      const checkoutReady = await loadRazorpayCheckout();
       const RazorpayConstructor = (window as any).Razorpay;
-      if (!RazorpayConstructor) throw new Error("Razorpay Checkout did not load. Refresh and try again.");
+      if (!checkoutReady || !RazorpayConstructor) throw new Error("Razorpay Checkout did not load. Refresh and try again.");
 
       const checkoutInstance = new RazorpayConstructor({
         key: created.keyId,

@@ -1,36 +1,40 @@
 # Glassmart Razorpay Test Mode setup
 
-## 1. Supabase database migration
-Run `supabase/migrations/202612030001_razorpay_orders.sql` once in Supabase SQL Editor.
+## 1. Run the payment database migration
+In Supabase Dashboard → SQL Editor, run the contents of:
+`supabase/migrations/202612030001_razorpay_orders.sql`
 
-## 2. Deploy Edge Functions
-Deploy these two functions from the repository using Supabase CLI:
+This adds payment status/provider and Razorpay order/payment IDs to existing orders.
+
+## 2. Configure Edge Function deployment
+Set your real Supabase project ref in `supabase/config.toml` (replace the placeholder), then deploy from the repository root using Supabase CLI:
 ```bash
+supabase login
+supabase link --project-ref YOUR_SUPABASE_PROJECT_REF
 supabase functions deploy create-razorpay-order
 supabase functions deploy verify-razorpay-payment
 ``
 
-## 3. Configure secrets in Supabase
+## 3. Configure Supabase secrets
 In Supabase Dashboard → Edge Functions → Secrets, add:
 - `RAZORPAY_KEY_ID`: client's Test Mode Key ID
 - `RAZORPAY_KEY_SECRET`: client's Test Mode Key Secret
-- `APP_ORIGIN`: the exact Glassmart Vercel website origin, e.g. `https://your-glassmart-domain.vercel.app`
+- `APP_ORIGIN`: exact Glassmart website origin, e.g. `https://your-glassmart-domain.vercel.app`
 
-Supabase provides `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` to Edge Functions automatically. Never put the Razorpay secret in Vite environment variables or the GitHub repository.
+Supabase supplies `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` to Edge Functions automatically. Never put the Razorpay secret in Vite environment variables or GitHub.
 
 ## 4. Razorpay account settings
-Use Test Mode keys. For automatic capture, enable payment capture in the Razorpay account's payment settings. The verification function deliberately accepts only captured payments.
+Use Test Mode credentials. Enable automatic payment capture in Razorpay payment settings (or configure capture for your account). The verification function accepts only captured payments.
 
-## 5. Test
+## 5. Test end-to-end
 - Sign in to Glassmart with a customer account.
-- Add an in-stock, priced item to the cart.
-- Complete delivery details and place the order.
-- Use Razorpay's official Test Mode payment methods/details shown in its docs.
-- Confirm the customer returns to Glassmart with an order confirmation.
-- Verify the order is `payment_status=paid` and `status=confirmed` in Supabase.
-- Verify payment and order IDs appear in Admin → Orders.
+- Add a priced, in-stock product to the cart.
+- Complete all delivery fields and click Place Hardware Order.
+- Use the test payment method/details from Razorpay's official Test Mode documentation.
+- Confirm checkout returns to Glassmart and displays the order confirmation.
+- Check Supabase `orders`: `payment_status = paid`, `status = confirmed`, and the Razorpay IDs are populated.
+- Check Admin → Orders for the payment references.
 
-The checkout backend validates submitted products against current Supabase catalogue prices. Hardware prices currently come from `hardware_products.mrp`; hardware variant availability is checked against `hardware_variants`. If a catalogue record has no price, it will fail safely rather than charging a client-provided amount.
+The backend validates cart prices against Supabase. Normal products use `products.offer_price`, then `products.price`, then `products.mrp`. Hardware uses `hardware_products.mrp`. Hardware variant stock is checked against `hardware_variants`. Items without a valid positive price fail safely.
 
-## Notes
-A pending Glassmart order is created before the Razorpay window. Cancelling checkout leaves it pending so support staff can inspect it. The browser never marks an order paid; the verification function checks the HMAC signature and retrieves the payment from Razorpay before updating Supabase.
+A pending order is created before opening Razorpay. Cancelling or failing checkout leaves the order pending/failed for the store to inspect. The browser never marks an order as paid; the verification function checks the HMAC signature and fetches the payment status directly from Razorpay before updating Supabase.

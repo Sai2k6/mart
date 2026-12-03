@@ -813,35 +813,77 @@ export function App() {
     setCheckoutError("");
     if (!user) return navigate("login");
     if (!cart.length) return setCheckoutError("Your cart is empty.");
-    if (Object.values(checkout).some(v => !v.trim()))
-      return setCheckoutError("Please complete every required delivery field.");
+    if (Object.values(checkout).some(v => !v.trim())) return setCheckoutError("Please complete every required delivery field.");
 
     setPlacingOrder(true);
-    const orderPayload = {
-      user_id: user.id,
-      items: cart,
-      total: cartTotal,
-      status: "Order placed",
-      customer_name: checkout.name,
-      phone: checkout.phone,
-      email: checkout.email,
-      address: checkout.address,
-      city: checkout.city,
-      state: checkout.state,
-      pin: checkout.pin,
-    };
+    try {
+      // The Edge Function creates the Razorpay order and a pending Glassmart order.
+      const { data: created, error: createError } = await supabase.functions.invoke("create-razorpay-order", {
+        body: {
+          items: cart,
+          customer: checkout,
+        },
+      });
+      if (createError) throw createError;
+      if (!created?.orderId || !created?.keyId || !created?.glassmartOrderId) {
+        throw new Error(created?.error || "Payment could not be initialized. Please try again.");
+      }
 
-    const { data, error } = await supabase.from("orders").insert(orderPayload).select().single();
-    if (error) {
-      setCheckoutError(`Order could not be placed: ${error.message}`);
+      const RazorpayConstructor = (window as any).Razorpay;
+      if (!RazorpayConstructor) throw new Error("Razorpay Checkout did not load. Refresh and try again.");
+
+      const checkoutInstance = new RazorpayConstructor({
+        key: created.keyId,
+        amount: created.amount,
+        currency: created.currency || "INR",
+        name: "Glassmart",
+        description: "Glassmart order payment",
+        order_id: created.orderId,
+        prefill: {
+          name: checkout.name,
+          email: checkout.email,
+          contact: checkout.phone,
+        },
+        notes: { glassmart_order_id: created.glassmartOrderId },
+        theme: { color: "#173b63" },
+        handler: async (response: any) => {
+          try {
+            const { data: verified, error: verifyError } = await supabase.functions.invoke("verify-razorpay-payment", {
+              body: {
+                glassmartOrderId: created.glassmartOrderId,
+                razorpayOrderId: response.razorpay_order_id,
+                razorpayPaymentId: response.razorpay_payment_id,
+                razorpaySignature: response.razorpay_signature,
+              },
+            });
+            if (verifyError) throw verifyError;
+            if (!verified?.success || !verified?.order) throw new Error(verified?.error || "Payment verification failed.");
+            setLastOrder(verified.order as Order);
+            setCart([]);
+            notify("Payment verified successfully");
+            navigate("confirmation");
+          } catch (verificationError: any) {
+            setCheckoutError(verificationError?.message || "Payment verification failed. Please contact support before retrying.");
+          } finally {
+            setPlacingOrder(false);
+          }
+        },
+        modal: {
+          ondismiss: async () => {
+            setCheckoutError("Payment was cancelled. Your order is still pending; you can retry checkout.");
+            setPlacingOrder(false);
+          },
+        },
+      });
+      checkoutInstance.on("payment.failed", (response: any) => {
+        setCheckoutError(response?.error?.description || "Payment failed. Please try again.");
+        setPlacingOrder(false);
+      });
+      checkoutInstance.open();
+    } catch (error: any) {
+      setCheckoutError(error?.message || "Could not start payment. Please try again.");
       setPlacingOrder(false);
-      return;
     }
-
-    setLastOrder(data as Order);
-    setCart([]);
-    setPlacingOrder(false);
-    navigate("confirmation");
   };
 
   // Direct render for Admin Dashboard
